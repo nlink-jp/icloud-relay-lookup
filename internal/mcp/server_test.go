@@ -109,10 +109,12 @@ func TestCheckIP(t *testing.T) {
 // With no list, check_ip and cache_status are no_list, with today's message
 // pointing at update_list (ADR-0002).
 func TestNoListIsNoList(t *testing.T) {
-	cl := open(t, newEngine(t, &fakeFetcher{}, false))
+	e := newEngine(t, &fakeFetcher{}, false)
+	_, loadErr := e.LoadList()
+	cl := open(t, e)
 	for _, tc := range [][2]string{{"check_ip", `{"ip":"8.8.8.8"}`}, {"cache_status", ``}} {
 		e := toolErr(t, cl, tc[0], tc[1])
-		if e.Code != CodeNoList || !strings.HasSuffix(e.Message, "\nCall the update_list tool to download Apple's egress IP list.") {
+		if e.Code != CodeNoList || e.Message != loadErr.Error()+"\nCall the update_list tool to download Apple's egress IP list." {
 			t.Errorf("%s: %+v, want no_list hinting update_list", tc[0], e)
 		}
 	}
@@ -124,9 +126,10 @@ func TestAnUnreadableStoreIsListError(t *testing.T) {
 	if err := os.WriteFile(e.Cfg.MetaPath(), []byte("not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	_, loadErr := e.LoadList()
 	cl := open(t, e)
 	for _, tc := range [][2]string{{"check_ip", `{"ip":"8.8.8.8"}`}, {"cache_status", ``}} {
-		if te := toolErr(t, cl, tc[0], tc[1]); te.Code != CodeListError {
+		if te := toolErr(t, cl, tc[0], tc[1]); te.Code != CodeListError || te.Message != loadErr.Error() {
 			t.Errorf("%s: %+v, want list_error", tc[0], te)
 		}
 	}
@@ -167,9 +170,12 @@ func TestUpdateAndCacheStatus(t *testing.T) {
 
 // A download that fails is update_failed, with today's message (ADR-0002).
 func TestAFailedDownloadIsUpdateFailed(t *testing.T) {
-	te := toolErr(t, open(t, newEngine(t, &fakeFetcher{err: errors.New("network down")}, false)), "update_list", `{}`)
-	if te.Code != CodeUpdateFailed || !strings.HasPrefix(te.Message, "update failed: ") || !strings.Contains(te.Message, "network down") {
-		t.Errorf("%+v", te)
+	e := newEngine(t, &fakeFetcher{err: errors.New("network down")}, false)
+	te := toolErr(t, open(t, e), "update_list", `{}`)
+	// The engine fails the same way again, and says the same thing.
+	_, updErr := e.Update(context.Background())
+	if te.Code != CodeUpdateFailed || updErr == nil || te.Message != "update failed: "+updErr.Error() {
+		t.Errorf("%+v (engine: %v)", te, updErr)
 	}
 }
 
