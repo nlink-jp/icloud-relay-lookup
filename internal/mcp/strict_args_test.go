@@ -63,7 +63,8 @@ func TestAMissingOneOfIsMissingArgument(t *testing.T) {
 	for _, args := range []string{`{}`, `{"ip":""}`, `{"ips":[]}`} {
 		e := toolErr(t, cl, "check_ip", args)
 		got, _ := e.Details["one_of"].([]any)
-		if e.Code != mcptool.CodeMissingArgument || len(got) != 2 || got[0] != "ip" || got[1] != "ips" || e.Details["argument"] != nil {
+		if e.Code != mcptool.CodeMissingArgument || len(got) != 2 || got[0] != "ip" || got[1] != "ips" || e.Details["argument"] != nil ||
+			e.Message != "provide 'ip' (string) or 'ips' (array of strings)" {
 			t.Errorf("%s: %+v", args, e)
 		}
 	}

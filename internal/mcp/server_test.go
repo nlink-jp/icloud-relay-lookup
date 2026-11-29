@@ -112,7 +112,7 @@ func TestNoListIsNoList(t *testing.T) {
 	cl := open(t, newEngine(t, &fakeFetcher{}, false))
 	for _, tc := range [][2]string{{"check_ip", `{"ip":"8.8.8.8"}`}, {"cache_status", ``}} {
 		e := toolErr(t, cl, tc[0], tc[1])
-		if e.Code != CodeNoList || !strings.Contains(e.Message, "Call the update_list tool") {
+		if e.Code != CodeNoList || !strings.HasSuffix(e.Message, "\nCall the update_list tool to download Apple's egress IP list.") {
 			t.Errorf("%s: %+v, want no_list hinting update_list", tc[0], e)
 		}
 	}

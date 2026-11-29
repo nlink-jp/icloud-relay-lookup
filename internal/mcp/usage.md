@@ -67,6 +67,7 @@ misspelt `ips` used to check nothing at all.
 | Symptom (error `code`, or result) | What it means | What to do |
 |---|---|---|
 | `invalid_arguments` | An argument this tool does not declare (usually a typo), or one of the wrong JSON type (`ip` is a string, `ips` an array of strings); `details.argument` names it | Fix that argument and call again |
+| `internal_error` | A failure of the server's own (a result that could not be encoded), not caused by the arguments | Report it; calling again will not help |
 | `missing_argument`, `details.one_of` | Neither `ip` nor `ips` was given | Give one of the arguments named |
 | `no_list` | The list has not been downloaded | Call `update_list` |
 | `list_error` | The store exists but cannot be read | Call `update_list` to rebuild it |

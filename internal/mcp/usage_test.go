@@ -29,8 +29,8 @@ func TestUsageDocumentsEveryTool(t *testing.T) {
 			t.Errorf("usage.md missing key term %q", term)
 		}
 	}
-	for _, code := range []string{CodeNoList, CodeListError, CodeUpdateFailed} {
-		if !strings.Contains(usageMarkdown, "| `"+code+"` |") {
+	for _, code := range []string{"invalid_arguments", "missing_argument", "internal_error", CodeNoList, CodeListError, CodeUpdateFailed} {
+		if !strings.Contains(usageMarkdown, "| `"+code+"`") {
 			t.Errorf("usage.md's recovery table has no row for %q", code)
 		}
 	}
