@@ -111,11 +111,16 @@ the server also points to it in the MCP `instructions` it sends when a client
 opens it).
 
 **Arguments are checked strictly.** A call carrying an argument a tool does not
-declare fails, naming it — `arguments: json: unknown field "ipx"` — rather than
-running without it. A batch sent under a misspelt `ips` used to check nothing at
+declare fails, naming it — `{"code":"invalid_arguments","message":"unknown
+argument \"ipx\"","details":{"argument":"ipx"}}` — rather than running
+without it. A batch sent under a misspelt `ips` used to check nothing at
 all and answer "provide 'ip'". Wrong-typed arguments are refused the same way,
 and nothing runs before the arguments decode. Omitting arguments entirely still
 means "none".
+
+**Errors are structured.** A tool failure is JSON —
+`{"code": …, "message": …, "details": …}` — with a code to branch on
+(`invalid_arguments`, `missing_argument`, `no_list`, `list_error`, `update_failed`); the `get_usage` manual lists them.
 
 Example registration:
 
@@ -175,7 +180,9 @@ make check       # lint + test + build-all
 ```
 
 No third-party dependencies — the standard library, plus the organization's
-module [nlink-jp/mcp](https://github.com/nlink-jp/mcp) for the MCP protocol. See
+modules [nlink-jp/mcp](https://github.com/nlink-jp/mcp) (the MCP protocol) and
+[nlink-jp/mcptool](https://github.com/nlink-jp/mcptool) (argument decoding,
+structured errors, serving), written on the same rule. See
 [docs/en/architecture.md](docs/en/architecture.md) for the design rationale.
 
 ## License

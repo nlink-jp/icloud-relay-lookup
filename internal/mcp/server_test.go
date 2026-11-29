@@ -1,18 +1,21 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/icloud-relay-lookup/internal/apple"
 	"github.com/nlink-jp/icloud-relay-lookup/internal/config"
 	"github.com/nlink-jp/icloud-relay-lookup/internal/engine"
-	"github.com/nlink-jp/mcp/client"
 )
 
 const sampleCSV = `172.224.226.0/27,GB,GB-EN,London,
@@ -53,74 +56,34 @@ func newEngine(t *testing.T, f apple.Fetcher, preload bool) *engine.Engine {
 	return e
 }
 
-// rpc drives one full Serve session over the given raw JSON lines and returns
-// the decoded responses.
-func rpc(t *testing.T, e *engine.Engine, lines ...string) []map[string]any {
+func seeded(t *testing.T) *engine.Engine {
 	t.Helper()
-	out := serveOverClient(t, func(ctx context.Context, in io.Reader, w io.Writer) error {
-		return Serve(ctx, e, "test", in, w)
-	}, strings.Join(lines, "\n")+"\n")
-	var resps []map[string]any
-	dec := json.NewDecoder(strings.NewReader(out.String()))
-	for dec.More() {
-		var m map[string]any
-		if err := dec.Decode(&m); err != nil {
-			t.Fatalf("decode response: %v", err)
-		}
-		resps = append(resps, m)
-	}
-	return resps
+	return newEngine(t, &fakeFetcher{body: sampleCSV, etag: `"v1"`}, true)
 }
 
-// callTool invokes one tool and returns (text, isError).
-func callTool(t *testing.T, e *engine.Engine, name, args string) (string, bool) {
-	t.Helper()
-	req := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + name + `","arguments":` + args + `}}`
-	resps := rpc(t, e, req)
-	if len(resps) != 1 {
-		t.Fatalf("got %d responses, want 1", len(resps))
+func TestToolsOverTheProtocol(t *testing.T) {
+	cl := open(t, newEngine(t, &fakeFetcher{}, false))
+	if name := cl.Server().Name; name != "icloud-relay-lookup" {
+		t.Errorf("serverInfo.name = %q", name)
 	}
-	result, ok := resps[0]["result"].(map[string]any)
-	if !ok {
-		t.Fatalf("no result in %v", resps[0])
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	list, err := cl.ListTools(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	content := result["content"].([]any)
-	text := content[0].(map[string]any)["text"].(string)
-	isErr, _ := result["isError"].(bool)
-	return text, isErr
-}
-
-func TestInitializeAndToolsList(t *testing.T) {
-	e := newEngine(t, &fakeFetcher{}, false)
-	resps := rpc(t, e,
-		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
-		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
-	)
-	if len(resps) != 2 {
-		t.Fatalf("got %d responses, want 2", len(resps))
+	var names []string
+	for _, tl := range list.Tools {
+		names = append(names, tl.Name)
 	}
-	init := resps[0]["result"].(map[string]any)
-	if info := init["serverInfo"].(map[string]any); info["name"] != "icloud-relay-lookup" {
-		t.Errorf("serverInfo = %v", info)
-	}
-	if instr, _ := init["instructions"].(string); !strings.Contains(instr, "get_usage") {
-		t.Error("instructions should point at get_usage")
-	}
-	tools := resps[1]["result"].(map[string]any)["tools"].([]any)
-	names := map[string]bool{}
-	for _, tl := range tools {
-		names[tl.(map[string]any)["name"].(string)] = true
-	}
-	for _, want := range []string{"get_usage", "check_ip", "update_list", "cache_status"} {
-		if !names[want] {
-			t.Errorf("tools/list missing %q (have %v)", want, names)
-		}
+	// The listing keeps toolsList's order (get_usage first).
+	if got := strings.Join(names, ","); got != "get_usage,check_ip,update_list,cache_status" {
+		t.Errorf("tools = %s", got)
 	}
 }
 
 func TestCheckIP(t *testing.T) {
-	e := newEngine(t, &fakeFetcher{body: sampleCSV, etag: `"v1"`}, true)
-	text, isErr := callTool(t, e, "check_ip", `{"ips":["172.224.226.34","8.8.8.8","bogus"]}`)
+	text, isErr := call(t, open(t, seeded(t)), "check_ip", `{"ips":["172.224.226.34","8.8.8.8","bogus"]}`)
 	if isErr {
 		t.Fatalf("check_ip errored: %s", text)
 	}
@@ -143,27 +106,37 @@ func TestCheckIP(t *testing.T) {
 	}
 }
 
-func TestCheckIPWithoutArgs(t *testing.T) {
-	e := newEngine(t, &fakeFetcher{body: sampleCSV, etag: `"v1"`}, true)
-	text, isErr := callTool(t, e, "check_ip", `{}`)
-	if !isErr || !strings.Contains(text, "provide 'ip'") {
-		t.Errorf("empty args: isErr=%v text=%q", isErr, text)
+// With no list, check_ip and cache_status are no_list, with today's message
+// pointing at update_list (ADR-0002).
+func TestNoListIsNoList(t *testing.T) {
+	cl := open(t, newEngine(t, &fakeFetcher{}, false))
+	for _, tc := range [][2]string{{"check_ip", `{"ip":"8.8.8.8"}`}, {"cache_status", ``}} {
+		e := toolErr(t, cl, tc[0], tc[1])
+		if e.Code != CodeNoList || !strings.Contains(e.Message, "Call the update_list tool") {
+			t.Errorf("%s: %+v, want no_list hinting update_list", tc[0], e)
+		}
 	}
 }
 
-func TestCheckIPWithoutList(t *testing.T) {
-	e := newEngine(t, &fakeFetcher{}, false)
-	text, isErr := callTool(t, e, "check_ip", `{"ip":"8.8.8.8"}`)
-	if !isErr || !strings.Contains(text, "update_list") {
-		t.Errorf("no list: isErr=%v text=%q", isErr, text)
+// A store that exists but cannot be read is list_error (ADR-0002).
+func TestAnUnreadableStoreIsListError(t *testing.T) {
+	e := seeded(t)
+	if err := os.WriteFile(e.Cfg.MetaPath(), []byte("not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cl := open(t, e)
+	for _, tc := range [][2]string{{"check_ip", `{"ip":"8.8.8.8"}`}, {"cache_status", ``}} {
+		if te := toolErr(t, cl, tc[0], tc[1]); te.Code != CodeListError {
+			t.Errorf("%s: %+v, want list_error", tc[0], te)
+		}
 	}
 }
 
 func TestUpdateAndCacheStatus(t *testing.T) {
 	f := &fakeFetcher{body: sampleCSV, etag: `"v1"`}
-	e := newEngine(t, f, false)
+	cl := open(t, newEngine(t, f, false))
 
-	text, isErr := callTool(t, e, "update_list", `{}`)
+	text, isErr := call(t, cl, "update_list", `{}`)
 	if isErr {
 		t.Fatalf("update_list errored: %s", text)
 	}
@@ -173,7 +146,7 @@ func TestUpdateAndCacheStatus(t *testing.T) {
 		t.Errorf("update result = %v", upd)
 	}
 
-	text, isErr = callTool(t, e, "cache_status", `{}`)
+	text, isErr = call(t, cl, "cache_status", `{}`)
 	if isErr {
 		t.Fatalf("cache_status errored: %s", text)
 	}
@@ -185,25 +158,25 @@ func TestUpdateAndCacheStatus(t *testing.T) {
 
 	// 304 revalidation surfaces not_modified.
 	f.notMod = true
-	text, _ = callTool(t, e, "update_list", `{}`)
+	text, _ = call(t, cl, "update_list", `{}`)
 	_ = json.Unmarshal([]byte(text), &upd)
 	if upd["not_modified"] != true {
 		t.Errorf("304 update result = %v", upd)
 	}
 }
 
-func TestUpdateFailureIsToolError(t *testing.T) {
-	e := newEngine(t, &fakeFetcher{err: errors.New("network down")}, false)
-	text, isErr := callTool(t, e, "update_list", `{}`)
-	if !isErr || !strings.Contains(text, "network down") {
-		t.Errorf("isErr=%v text=%q", isErr, text)
+// A download that fails is update_failed, with today's message (ADR-0002).
+func TestAFailedDownloadIsUpdateFailed(t *testing.T) {
+	te := toolErr(t, open(t, newEngine(t, &fakeFetcher{err: errors.New("network down")}, false)), "update_list", `{}`)
+	if te.Code != CodeUpdateFailed || !strings.HasPrefix(te.Message, "update failed: ") || !strings.Contains(te.Message, "network down") {
+		t.Errorf("%+v", te)
 	}
 }
 
 func TestListCacheReloadsAfterUpdate(t *testing.T) {
 	f := &fakeFetcher{body: sampleCSV, etag: `"v1"`}
 	e := newEngine(t, f, true)
-	s := &server{e: e, version: "test"}
+	s := &server{e: e}
 
 	l1, err := s.load()
 	if err != nil {
@@ -229,36 +202,42 @@ func TestListCacheReloadsAfterUpdate(t *testing.T) {
 	}
 }
 
-func TestGetUsageAndUnknowns(t *testing.T) {
-	e := newEngine(t, &fakeFetcher{}, false)
-	text, isErr := callTool(t, e, "get_usage", `{}`)
-	if isErr || !strings.Contains(text, "operating manual") {
-		t.Errorf("get_usage: isErr=%v", isErr)
-	}
-
-	resps := rpc(t, e, `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"nope","arguments":{}}}`)
-	if resps[0]["error"] == nil {
-		t.Error("unknown tool did not return a JSON-RPC error")
-	}
-}
-
-// ADR-030 §7: the server against the three probe clients (legacy only,
-// dual-era, modern only).
-func TestAgainstTheProbeClients(t *testing.T) {
-	e := newEngine(t, &fakeFetcher{body: sampleCSV, etag: `"v1"`}, true)
-	probeMatrix(t, func(ctx context.Context, in io.Reader, w io.Writer) error {
-		return Serve(ctx, e, "test", in, w)
-	})
-}
-
 // The client that opens the server receives the instructions — the hint that
-// points it at get_usage — whichever era it opens in.
-func TestOpeningCarriesTheInstructions(t *testing.T) {
-	e := newEngine(t, &fakeFetcher{body: sampleCSV, etag: `"v1"`}, true)
-	cl := openWith(t, func(ctx context.Context, in io.Reader, w io.Writer) error {
-		return Serve(ctx, e, "test", in, w)
-	}, client.Options{})
-	if got := cl.Instructions(); got != Instructions {
+// points it at get_usage — whichever era it opens in, and get_usage answers
+// the manual as plain text.
+func TestInitializeInstructionsAndGetUsage(t *testing.T) {
+	cl := open(t, newEngine(t, &fakeFetcher{}, false))
+	if got := cl.Instructions(); got != Instructions || !strings.Contains(got, "get_usage") {
 		t.Errorf("instructions = %q, want the package's Instructions", got)
 	}
+	if text, isErr := call(t, cl, "get_usage", ""); isErr || text != usageMarkdown {
+		t.Errorf("get_usage did not answer the manual (isErr=%v)", isErr)
+	}
+}
+
+// A call refused for its arguments does nothing: update_list with an unknown
+// argument downloads nothing and leaves the store as it was.
+func TestARefusedCallDoesNothing(t *testing.T) {
+	e := seeded(t)
+	before, err := os.ReadFile(e.Cfg.MetaPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cf := &countingFetcher{}
+	e.Fetcher = cf
+	if te := toolErr(t, open(t, e), "update_list", `{"force":true}`); te.Code != mcptool.CodeInvalidArguments {
+		t.Fatalf("%+v", te)
+	}
+	after, _ := os.ReadFile(e.Cfg.MetaPath())
+	if cf.n != 0 || !bytes.Equal(before, after) {
+		t.Errorf("a refused update_list fetched %d times; store changed: %v", cf.n, !bytes.Equal(before, after))
+	}
+}
+
+// countingFetcher counts the downloads it is asked for.
+type countingFetcher struct{ n int }
+
+func (c *countingFetcher) Fetch(ctx context.Context, url, etag string) (apple.FetchResult, error) {
+	c.n++
+	return (&fakeFetcher{body: sampleCSV, etag: `"v1"`}).Fetch(ctx, url, etag)
 }

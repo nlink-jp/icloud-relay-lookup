@@ -107,11 +107,14 @@ Apple はリストを `ETag` + `cache-control: max-age=3600` 付きで配信し�
 操作マニュアル。クライアントがサーバーを開いたときに送る MCP の `instructions` でも案内されます）。
 
 **引数は厳格に検査されます.** ツールが宣言していない引数を含む呼び出しは、その
-名前を挙げて失敗します（`arguments: json: unknown field "ipx"`）。従来は無視して
+名前を挙げて失敗します（`{"code":"invalid_arguments","message":"unknown argument \"ipx\"","details":{"argument":"ipx"}}`）。従来は無視して
 実行していたため、`ips` の綴り間違いで渡したアドレス群は 1 件も照合されず、
 `provide 'ip'`（引数が無い、という意味の応答）が返っていました。型が違う引数も
 同様に拒否されます。引数のデコードより前には何も実行しません。引数をまったく
 渡さない呼び出しは従来どおり「引数なし」として扱われます。
+
+**エラーは構造化されています.** ツールの失敗は `{"code": …, "message": …, "details": …}`
+の JSON で、分岐に使えるコード（`invalid_arguments`・`missing_argument`・`no_list`・`list_error`・`update_failed`）を持ちます。一覧は `get_usage` の説明書にあります。
 
 登録例:
 
@@ -170,8 +173,9 @@ make test        # go test -race -cover ./...
 make check       # lint + test + build-all
 ```
 
-サードパーティ製の依存なし — 標準ライブラリと、MCP のプロトコルを担う組織の共通モジュール
-[nlink-jp/mcp](https://github.com/nlink-jp/mcp) だけを使います。設計の背景は
+サードパーティ製の依存なし — 標準ライブラリと、同じ規則で書かれた組織の共通モジュール
+[nlink-jp/mcp](https://github.com/nlink-jp/mcp)（MCP のプロトコル）と
+[nlink-jp/mcptool](https://github.com/nlink-jp/mcptool)（引数の読み取り・構造化されたエラー・起動）だけを使います。設計の背景は
 [docs/ja/architecture.ja.md](docs/ja/architecture.ja.md) を参照してください。
 
 ## ライセンス
