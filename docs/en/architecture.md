@@ -113,9 +113,10 @@ reasons as there:
   advertised tools without failing `usage_test.go`.
 - **No third-party dependencies.** The tool's job is one HTTP GET, one CSV
   parse, and one hash lookup; a dependency tree would cost more than it pays.
-  The one module it takes is the organization's own nlink-jp/mcp, the MCP
+  The modules it takes are the organization's own: nlink-jp/mcp, the MCP
   protocol layer every nlink-jp server shares (organization ADR-030;
-  ADR-0001).
+  ADR-0001), and nlink-jp/mcptool, the tool conventions above it
+  (organization ADR-031; ADR-0002).
 
 ## What this tool deliberately does not know
 

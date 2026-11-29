@@ -37,7 +37,7 @@ mcptool の移行の方針（`docs/ja/migration.ja.md`、v0.1.5 まで）に、a
 
    - 未知の名前・型の誤りは `invalid_arguments`、必須の欠けは `missing_argument` になる（mcptool）。
    - 文言は、いまの文をそのまま使う（`no_list` の、`update_list` を呼ぶよう促す一文も含む）。
-3. **起動（方針 §2.3）**: `cmdMCP` は `mcp.New(e, version)` でサーバを作り、`serve.Run` で動かす。`notifyContext`・`mcpStdin`・`mcpStdout` は消す。信号の試験は `serve.NotifyContext` の差し替え口で行い、入出力は `serve.Options` で渡す。
+3. **起動（方針 §2.3）**: `cmdMCP` は `mcp.New(e, version)` でサーバを作り、`serve.Run` で動かす。`notifyContext`・`mcpStdin`・`mcpStdout` は消す。信号の試験は `serve.NotifyContext` の差し替え口で行い、入出力は `serve.Options` で渡す。 mcptool の既定の選択肢（`Workers` 1、`QueueDepth` 256、Warn 以上を stderr に出すログ）は、いままでの値と同じである（ADR-0001 の決定 2）。
 4. **試験（方針 §5）**:
    - ツールの試験は `tooltest` の上に書き直す。
    - `tooltest.ProbeMatrix` を 1 本と `tooltest.SchemaContract` を 1 本置く（パスを返すツールは無い）。
@@ -52,6 +52,7 @@ mcptool の移行の方針（`docs/ja/migration.ja.md`、v0.1.5 まで）に、a
 - `<`・`>`・`&` が逃がされずに届く（Apple の一覧の地名などに含まれれば、`\u0026` ではなく `&` で届く）。値は同じ。
 - 引数の誤りは、平文（`arguments: json: unknown field "…"`）ではなく、`{code, message, details}` の JSON になる。コードは `invalid_arguments`、`details.argument` に名前を入れる。文言は `unknown argument "…"`・`argument "…" must be …` になる。
 - 誤りが重なった呼び出しで、最初に返す誤りが変わりうる（未知 → 必須 → 型の順）。
+- 結果を書き出せないとき（いまの結果では起きない）は、平文の `encode result: …` ではなく、mcptool の `internal_error` になる。説明書の回復の表に行を足す。
 - 平文で返していた失敗は、上の表のコードの JSON になる。
 - 説明書（`usage.md`）の回復の表は、文言ではなくコードで引くように書き直す。
 
