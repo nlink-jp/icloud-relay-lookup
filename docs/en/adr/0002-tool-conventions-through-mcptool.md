@@ -49,7 +49,7 @@ Follow mcptool's migration policy (`docs/en/migration.md`, up to v0.1.5), as asn
 ## What a client sees change (from mcptool's detailed design §5.1)
 
 - The value's JSON is one line (no more indentation). The values are the same.
-- `<`, `>` and `&` arrive unescaped (should one appear in a place name of Apple's list, as `&` rather than `\u0026`). The values are the same.
+- `<`, `>` and `&` arrive unescaped in result values: a place name, the store `path`, the `source` URL (configurable), the `etag`, and `check_ip`'s `input` (the caller's string, echoed) carry them as they are, not as `\u003c`, `\u003e` or `\u0026`. The values are the same. (Error texts were plain text before and were never escaped.)
 - An argument error is `{code, message, details}` JSON instead of plain text (`arguments: json: unknown field "…"`): the code is `invalid_arguments`, with the name in `details.argument`, worded `unknown argument "…"` / `argument "…" must be …`.
 - With several problems in one call, the first one reported may change (unknown → missing → type).
 - A result that cannot be encoded (none of today's results can fail to) is mcptool's `internal_error`, not the plain-text `encode result: …`; the manual's recovery table gains its row.

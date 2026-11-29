@@ -19,8 +19,9 @@ All notable changes to this project are documented here. The format follows
     `list_error` and `update_failed`, with today's messages. The `get_usage`
     manual's recovery table is read by code.
   - Results are JSON on one line (no indentation), and `<`, `>` and `&` arrive
-    unescaped (a place name's `&` would no longer arrive as `\u0026`). The
-    values are the same.
+    unescaped in result values (a place name, a configured URL or path, the
+    echoed `input`: an `&` no longer arrives as `\u0026`). The values are the
+    same.
   - With several problems in one call, the first one reported may change
     (unknown → missing → type).
   - A result that cannot be encoded (none of today's can fail to) is

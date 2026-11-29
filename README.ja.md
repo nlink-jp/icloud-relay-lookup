@@ -114,7 +114,7 @@ Apple はリストを `ETag` + `cache-control: max-age=3600` 付きで配信し�
 渡さない呼び出しは従来どおり「引数なし」として扱われます。
 
 **エラーは構造化されています.** ツールの失敗は `{"code": …, "message": …, "details": …}`
-の JSON で、分岐に使えるコード（`invalid_arguments`・`missing_argument`・`no_list`・`list_error`・`update_failed`）を持ちます。一覧は `get_usage` の説明書にあります。
+の JSON で、分岐に使えるコード（`invalid_arguments`・`missing_argument`・`no_list`・`list_error`・`update_failed`・`internal_error`）を持ちます。一覧は `get_usage` の説明書にあります。
 
 登録例:
 

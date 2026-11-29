@@ -49,7 +49,7 @@ mcptool の移行の方針（`docs/ja/migration.ja.md`、v0.1.5 まで）に、a
 ## 外から見える変化（mcptool の詳細設計 §5.1 から）
 
 - 値の JSON が 1 行になる（字下げをやめる）。値は同じ。
-- `<`・`>`・`&` が逃がされずに届く（Apple の一覧の地名などに含まれれば、`\u0026` ではなく `&` で届く）。値は同じ。
+- `<`・`>`・`&` が逃がされずに届く。結果の値のうち、地名、ストアの `path`、`source` の URL（設定で変えられる）、`etag`、呼び出し側の文字列をそのまま返す `check_ip` の `input` の `<`・`>`・`&` が、`\u003c`・`\u003e`・`\u0026` ではなく、そのまま届く。値は同じ。（エラーの文は、いままでも平文で、逃がされていなかった。）
 - 引数の誤りは、平文（`arguments: json: unknown field "…"`）ではなく、`{code, message, details}` の JSON になる。コードは `invalid_arguments`、`details.argument` に名前を入れる。文言は `unknown argument "…"`・`argument "…" must be …` になる。
 - 誤りが重なった呼び出しで、最初に返す誤りが変わりうる（未知 → 必須 → 型の順）。
 - 結果を書き出せないとき（いまの結果では起きない）は、平文の `encode result: …` ではなく、mcptool の `internal_error` になる。説明書の回復の表に行を足す。
